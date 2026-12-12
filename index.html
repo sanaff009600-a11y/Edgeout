@@ -572,14 +572,24 @@ function claimName(n,uid){
 }
 let sessionRef=null;
 function liveSessionOff(){if(sessionRef){try{sessionRef.off();}catch(e){}sessionRef=null;}}
-function kickOut(){pendingMsg='This account is open on another device. Log in again to continue here.';liveSessionOff();liveCoinsOff();fbAuth().signOut();}
-// the newest login owns the account; older devices are signed out
+// the device that logged in last owns the account; any other device is signed out
+function kickOut(){
+  pendingMsg='Your account was logged in on another device, so you were signed out here.';
+  liveSessionOff();liveCoinsOff();
+  fbAuth().signOut();
+}
 function startSession(u){
   liveSessionOff();
   const ref=getDb().ref('users/'+u.uid+'/session');
-  ref.set(DEVICE_ID).catch(()=>{});
-  sessionRef=ref;
-  ref.on('value',sn=>{const v=sn.val();if(v&&v!==DEVICE_ID&&curUser&&curUser.uid===u.uid)kickOut();});
+  // claim the account first, and only listen once the claim is saved
+  ref.set({device:DEVICE_ID,at:Date.now()}).then(()=>{
+    if(!curUser||curUser.uid!==u.uid)return;
+    sessionRef=ref;
+    ref.on('value',sn=>{
+      const v=sn.val();
+      if(v&&v.device&&v.device!==DEVICE_ID&&curUser&&curUser.uid===u.uid)kickOut();
+    });
+  }).catch(()=>{});
 }
 let coinsRef=null;
 function liveCoinsOff(){if(coinsRef){try{coinsRef.off();}catch(e){}coinsRef=null;}}
@@ -1262,7 +1272,12 @@ ov.addEventListener('click',e=>{
   else if(a==='idsave')saveId();
   else if(a==='auth-tab')showAuth(b.dataset.m,'');
   else if(a==='auth-submit')authSubmit(b.dataset.m);
-  else if(a==='signout'){fbAuth().signOut();}
+  else if(a==='signout'){
+    const u=curUser;
+    liveSessionOff();
+    if(u)getDb().ref('users/'+u.uid+'/session').remove().catch(()=>{});
+    fbAuth().signOut();
+  }
   else if(a==='createpub')openRoom(newCode(),'host',true);
   else if(a==='refresh')renderRooms();
   else if(a==='joinroom')openRoom(b.dataset.c,'guest');
